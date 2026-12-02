@@ -530,18 +530,17 @@
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script>
-    let sb;
-    let ADMIN_EMAIL;
+    const sb = supabase.createClient(
+        'https://vhyboshqppbgzarylmuv.supabase.co',
+          'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InZoeWJvc2hxcHBiZ3phcnlsbXV2Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3NzkxNTUzMzksImV4cCI6MjA5NDczMTMzOX0.ROc6E_HsMZOuRQB1C9Fj37QWA8PddcZwXxcrgv_kP0Q'
+    );
 
-    async function init() {
-        const config = await fetch('/api/admin-data').then(r => r.json());
-        ADMIN_EMAIL = config.email;
-        const { createClient } = supabase;
-        sb = createClient(config.url, config.key);
-        checkSession();
+    async function isAdmin(session) {
+        const r = await fetch('/api/is-admin', { headers: { Authorization: `Bearer ${session.access_token}` } });
+        return r.ok && (await r.json()).admin;
     }
 
-    init();
+    checkSession();
 
     function sanitize(str) {
         const d = document.createElement('div');
@@ -555,7 +554,7 @@
 
     async function checkSession() {
         const { data: { session } } = await sb.auth.getSession();
-        if (session && session.user.email === ADMIN_EMAIL) showAdmin();
+        if (session && await isAdmin(session)) showAdmin();
     }
 
     let realtimeChannel;
@@ -598,7 +597,7 @@
         errorMessage.textContent = '';
         const { data, error } = await sb.auth.signInWithPassword({ email, password });
         if (error || !data.user) { errorMessage.textContent = 'invalid credentials.'; return; }
-        if (data.user.email !== ADMIN_EMAIL) { await sb.auth.signOut(); errorMessage.textContent = 'access denied.'; return; }
+        if (!(await isAdmin(data.session))) { await sb.auth.signOut(); errorMessage.textContent = 'access denied.'; return; }
         showAdmin();
     });
 
