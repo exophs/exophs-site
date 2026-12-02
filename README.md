@@ -1,6 +1,6 @@
 # My website
 
-![Preview](og.png)
+![Preview](screenshot.png)
 
 my personal website i make little projects on to mess around with code i guess 
 https://www.exophs.dev
