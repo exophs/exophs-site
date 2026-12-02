@@ -7,6 +7,6 @@ https://www.exophs.dev
 
 a collection of mini projects
 
-![whats inside](whats-inside.png)
+![whats inside](readme-folders.png)
 
-![tech](tech.png)
+![tech](readme-tech.png)
