@@ -3,6 +3,14 @@ import { HttpError, origin, randomId, readJson, requireAdmin, requireUploader, r
 
 const PAGE_SIZE = 60;
 
+const FILTERS = {
+    images: f => f.type.startsWith('image/'),
+    videos: f => f.type.startsWith('video/'),
+    text: f => f.type.startsWith('text/'),
+    private: f => f.private,
+    expiring: f => f.expires_at !== null
+};
+
 function randomName(original) {
     const ext = /\.([a-z0-9]{1,10})$/i.exec(original);
     return ext ? `${randomId(8)}.${ext[1].toLowerCase()}` : randomId(8);
@@ -38,8 +46,14 @@ async function shareXTarget(request) {
     return { RequestURL: `${origin(request)}/api/upload`, Body: 'MultipartFormData', FileFormName: 'file' };
 }
 
-// GET ?offset=&q=&sort= lists files, ?open=<name> gives a temporary link to a
-// private file, ?sharex returns a ShareX uploader config.
+// Temporary links, so the dashboard can show private files without unlocking them.
+async function signPrivate(names) {
+    if (!names.length) return {};
+    const signed = await storage(`/object/sign/${PRIVATE}`, 'POST', { expiresIn: 21600, paths: names });
+    return Object.fromEntries(signed.filter(s => s.signedURL).map(s => [s.path, `${process.env.SUPABASE_URL}/storage/v1${s.signedURL}`]));
+}
+
+// GET ?offset=&q=&sort=&filter= lists files, ?sharex returns a ShareX uploader config.
 export const GET = route(async request => {
     await requireAdmin(request);
     const params = new URL(request.url).searchParams;
@@ -51,26 +65,25 @@ export const GET = route(async request => {
             ...await shareXTarget(request)
         });
     }
-    if (params.has('open')) {
-        const { signedURL } = await storage(`/object/sign/${PRIVATE}/${checkName(params.get('open'))}`, 'POST', { expiresIn: 600 });
-        return Response.json({ url: `${process.env.SUPABASE_URL}/storage/v1${signedURL}` });
-    }
 
     const offset = Math.max(0, parseInt(params.get('offset'), 10) || 0);
     if (!offset) await removeExpired().catch(error => console.error(error));
-    const files = await rpc('upload_list', {
+    const filter = Object.hasOwn(FILTERS, params.get('filter') || '') && FILTERS[params.get('filter')];
+    let files = await rpc('upload_list', {
         q: (params.get('q') || '').trim().slice(0, 100),
         sort: params.get('sort') || 'newest',
-        lim: PAGE_SIZE,
-        off: offset
+        lim: filter ? 100000 : PAGE_SIZE,
+        off: filter ? 0 : offset
     });
+    if (filter) files = files.filter(filter).slice(offset, offset + PAGE_SIZE);
+    const signed = await signPrivate(files.filter(f => f.private).map(f => f.name));
     return Response.json({
         more: files.length === PAGE_SIZE,
         next: offset + files.length,
         files: files.map(f => ({
             ...f,
             url: `${origin(request)}/u/${f.name}`,
-            thumb: f.private ? null : `${process.env.SUPABASE_URL}/storage/v1/object/public/${PUBLIC}/${f.name}`
+            direct: f.private ? signed[f.name] : `${process.env.SUPABASE_URL}/storage/v1/object/public/${PUBLIC}/${f.name}`
         }))
     });
 });

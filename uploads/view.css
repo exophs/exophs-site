@@ -13,14 +13,3 @@ pre { margin: 0; padding: 16px; font: inherit; tab-size: 4; }
 /* numbers can't line up with wrapped lines */
 .wrap #lines { display: none; }
 .wrap #code { white-space: pre-wrap; overflow-wrap: anywhere; }
-
-.hljs-comment, .hljs-quote { color: #9399b2; font-style: italic; }
-.hljs-keyword, .hljs-selector-tag, .hljs-literal, .hljs-type { color: #cba6f7; }
-.hljs-string, .hljs-regexp, .hljs-addition { color: #a6e3a1; }
-.hljs-number, .hljs-symbol, .hljs-bullet { color: #fab387; }
-.hljs-title, .hljs-section, .hljs-name { color: #89b4fa; }
-.hljs-attr, .hljs-attribute, .hljs-property, .hljs-selector-class, .hljs-selector-id { color: #f9e2af; }
-.hljs-built_in, .hljs-meta, .hljs-link { color: #94e2d5; }
-.hljs-variable, .hljs-template-variable, .hljs-deletion, .hljs-tag { color: #f38ba8; }
-.hljs-strong { font-weight: bold; }
-.hljs-emphasis { font-style: italic; }

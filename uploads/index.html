@@ -6,8 +6,12 @@
     <meta name="robots" content="noindex">
     <title>uploads // exophs</title>
     <link rel="stylesheet" href="/uploads/styles.css">
+    <link rel="stylesheet" href="/uploads/highlight.css">
 </head>
 <body>
+<div id="particles"></div>
+<div class="corner top"></div>
+<div class="corner bottom"></div>
 <main>
     <header>
         <h1><span>//</span> uploads</h1>
@@ -23,19 +27,29 @@
     <p id="status" role="status">loading...</p>
 
     <section id="tab-files" hidden>
-        <button id="drop">drop, paste or click to upload</button>
+        <button id="drop">drop files anywhere, paste, or click to upload</button>
         <input type="file" id="picker" multiple hidden>
-        <label class="field">new uploads
-            <select id="upload-ttl">
-                <option value="0">never expire</option>
-                <option value="3600">expire after 1 hour</option>
-                <option value="86400">expire after 1 day</option>
-                <option value="604800">expire after 1 week</option>
-                <option value="2592000">expire after 30 days</option>
+        <div class="bar">
+            <select id="upload-ttl" aria-label="expiry for new uploads">
+                <option value="0">new uploads never expire</option>
+                <option value="3600">new uploads expire after 1 hour</option>
+                <option value="86400">new uploads expire after 1 day</option>
+                <option value="604800">new uploads expire after 1 week</option>
+                <option value="2592000">new uploads expire after 30 days</option>
             </select>
-        </label>
+            <button id="paste-open">paste text</button>
+            <a id="space" href="#stats" hidden><span></span><i><b></b></i></a>
+        </div>
         <div id="queue"></div>
         <div class="bar">
+            <div id="filters" role="group" aria-label="filter files">
+                <button data-filter="" aria-pressed="true">all</button>
+                <button data-filter="images" aria-pressed="false">images</button>
+                <button data-filter="videos" aria-pressed="false">videos</button>
+                <button data-filter="text" aria-pressed="false">text</button>
+                <button data-filter="private" aria-pressed="false">private</button>
+                <button data-filter="expiring" aria-pressed="false">expiring</button>
+            </div>
             <input type="search" id="search" placeholder="search by name" aria-label="search by name">
             <select id="sort" aria-label="sort files">
                 <option value="newest">newest</option>
@@ -45,15 +59,21 @@
                 <option value="name">name</option>
             </select>
         </div>
-        <div class="bar" id="selection" hidden>
-            <span id="selected-count"></span>
-            <button id="select-all">select all shown</button>
-            <button id="select-none">clear</button>
-            <button id="copy-selected">copy links</button>
-            <button id="delete-selected" class="red">delete</button>
-        </div>
         <div id="file-grid"></div>
+        <div id="empty" hidden>
+            <strong id="empty-title"></strong>
+            <p id="empty-text"></p>
+            <button id="show-all">show all files</button>
+        </div>
         <button id="more" hidden>load more</button>
+        <div id="selection" hidden>
+            <span id="selected-count"></span>
+            <button id="select-all">select all</button>
+            <button id="copy-selected">copy links</button>
+            <button id="edit-selected">edit</button>
+            <button id="delete-selected" class="red">delete</button>
+            <button id="select-none">clear</button>
+        </div>
     </section>
 
     <section id="tab-links" hidden>
@@ -144,13 +164,25 @@
     </section>
 </main>
 <div id="tooltip" hidden></div>
+<div id="drop-hint" hidden><strong>drop to upload</strong></div>
+<div id="toasts" role="status"></div>
+
+<dialog id="viewer" aria-labelledby="viewer-name">
+    <header>
+        <div><strong id="viewer-name"></strong><span class="muted" id="viewer-info"></span></div>
+        <div id="viewer-actions"></div>
+    </header>
+    <div id="viewer-body"></div>
+    <button id="viewer-prev" class="icon" aria-label="previous file"></button>
+    <button id="viewer-next" class="icon" aria-label="next file"></button>
+</dialog>
 
 <dialog id="edit" aria-labelledby="edit-title">
     <form method="dialog" id="edit-form">
         <h2 id="edit-title">edit file</h2>
-        <label>name <input type="text" id="edit-original" maxlength="255" required></label>
-        <label>link <input type="text" id="edit-name" maxlength="64" pattern="[A-Za-z0-9_][A-Za-z0-9_.\-]*" title="letters, numbers, - _ and ." required></label>
-        <p class="muted">changing the link breaks the old one.</p>
+        <label class="single">name <input type="text" id="edit-original" maxlength="255" required></label>
+        <label class="single">link <input type="text" id="edit-name" maxlength="64" pattern="[A-Za-z0-9_][A-Za-z0-9_.\-]*" title="letters, numbers, - _ and ." required></label>
+        <p class="muted single">changing the link breaks the old one.</p>
         <label>expiry
             <select id="edit-ttl">
                 <option value="">no change</option>
@@ -170,7 +202,25 @@
     </form>
 </dialog>
 
+<dialog id="paste" aria-labelledby="paste-title">
+    <form method="dialog" id="paste-form">
+        <h2 id="paste-title">paste text</h2>
+        <textarea id="paste-text" aria-label="text to share" spellcheck="false" required></textarea>
+        <label>name <input type="text" id="paste-name" maxlength="255" required></label>
+        <p class="muted">the ending picks the colors, like .js, .py or .md</p>
+        <div class="actions"><button type="button" id="paste-cancel">cancel</button><button>upload</button></div>
+    </form>
+</dialog>
+
+<dialog id="qr" aria-labelledby="qr-title">
+    <h2 id="qr-title">scan to open</h2>
+    <div id="qr-code"></div>
+    <p class="muted" id="qr-link"></p>
+    <form method="dialog"><button>close</button></form>
+</dialog>
+
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script src="https://cdn.jsdelivr.net/npm/particles.js@2.0.0/particles.min.js" integrity="sha384-qzrow8+R9k2/XKVt7fpdI3hp6ocDhtrCzBsdbcw7/VRkwEXYcsTTAEeFvhlgiGBW" crossorigin="anonymous"></script>
 <script src="/uploads/script.js"></script>
 </body>
 </html>

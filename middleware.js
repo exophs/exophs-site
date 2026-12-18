@@ -99,6 +99,7 @@ function textPage(name, size) {
 <meta name="robots" content="noindex">
 <title>${safe}</title>
 <link rel="stylesheet" href="/uploads/view.css">
+<link rel="stylesheet" href="/uploads/highlight.css">
 </head>
 <body>
 <header><strong>${safe}</strong><span>${formatSize(size)}</span><button id="wrap" aria-pressed="false">wrap</button><button id="copy">copy</button><a href="?raw=1">raw</a></header>
