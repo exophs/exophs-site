@@ -46,6 +46,6 @@ export const DELETE = route(async request => {
     await requireAdmin(request);
     const { code } = await readJson(request);
     if (!/^[\w-]{1,32}$/.test(code)) throw new HttpError(400, 'invalid code');
-    await db(`/short_links?code=eq.${code}`, 'DELETE');
+    await rpc('upload_forget', { hit_kind: 'link', ids: [code] });
     return Response.json({ success: true });
 });

@@ -109,9 +109,21 @@ a { color: var(--blue); }
 .info { padding: 10px 12px 12px; }
 .info .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .info .muted { font-size: 11px; margin: 4px 0 8px; }
-.actions { display: flex; gap: 8px; }
-.actions button { flex: 1; padding: 6px; font-size: 11px; }
+.info .notes { min-height: 16px; margin-bottom: 8px; font-size: 11px; color: var(--mauve); }
+.actions { display: flex; gap: 6px; }
+.actions button { flex: 1 1 auto; padding: 6px; font-size: 11px; }
 #more { display: block; margin: 20px auto 0; }
+
+.field { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin: 12px 0; color: var(--overlay2); }
+
+dialog { width: min(440px, calc(100vw - 32px)); margin: auto; padding: 24px; color: var(--text); background: var(--mantle); border: 1px solid rgba(180,190,254,0.25); border-radius: 6px; }
+dialog::backdrop { background: rgba(17,17,27,0.7); }
+dialog label { display: grid; grid-template-columns: 90px 1fr; align-items: center; gap: 12px; margin-bottom: 10px; color: var(--subtext1); }
+dialog label.check { grid-template-columns: auto 1fr; margin-left: 102px; }
+dialog input:not([type=checkbox]), dialog select { min-width: 0; width: 100%; }
+dialog .muted { margin: -4px 0 12px 102px; }
+dialog .error { min-height: 18px; color: var(--red); }
+dialog .actions button { padding: 10px; font-size: 12px; }
 
 /* links */
 

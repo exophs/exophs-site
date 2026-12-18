@@ -1,34 +1,23 @@
-import { HttpError, db, origin, randomId, readJson, requireAdmin, requireUploader, route, rpc, shareXConfig, storage } from './_lib.js';
+import { PRIVATE, PUBLIC, ensureBuckets, findFile, moveFile, removeExpired, removeFiles } from './_files.js';
+import { HttpError, origin, randomId, readJson, requireAdmin, requireUploader, route, rpc, shareXConfig, storage } from './_lib.js';
 
-// Files live in a public Supabase Storage bucket; vercel.json serves them at /u/<name>.
-const BUCKET = 'site-uploads';
 const PAGE_SIZE = 60;
-
-// Creates the bucket the first time, so there is nothing to set up in Supabase.
-let bucketReady = false;
-async function ensureBucket() {
-    if (bucketReady) return;
-    const buckets = await storage('/bucket');
-    if (!buckets.some(b => b.id === BUCKET)) {
-        await storage('/bucket', 'POST', { id: BUCKET, name: BUCKET, public: true });
-    }
-    bucketReady = true;
-}
 
 function randomName(original) {
     const ext = /\.([a-z0-9]{1,10})$/i.exec(original);
     return ext ? `${randomId(8)}.${ext[1].toLowerCase()}` : randomId(8);
 }
 
-// Losing the original name shouldn't fail an upload.
-async function saveOriginal(name, original) {
-    const clean = original.replace(/[\u0000-\u001f\u007f]/g, '').trim().slice(0, 255);
-    if (!clean) return;
-    try {
-        await db('/upload_info', 'POST', { name, original: clean });
-    } catch (error) {
-        console.error('could not save original name:', error.message);
-    }
+const cleanName = name => name.replace(/[\u0000-\u001f\u007f]/g, '').trim().slice(0, 255);
+
+function checkTtl(ttl) {
+    if (!Number.isInteger(ttl) || ttl < 0 || ttl > 31536000) throw new HttpError(400, 'invalid expiry');
+    return ttl;
+}
+
+function checkName(name) {
+    if (typeof name !== 'string' || !/^\w[\w.-]{0,63}$/.test(name)) throw new HttpError(400, 'link names can use letters, numbers, - _ and . (up to 64)');
+    return name;
 }
 
 // Uploads share an origin with /admin, so anything that could run scripts
@@ -37,11 +26,19 @@ function safeType(type) {
     const t = (type || '').split(';')[0].trim().toLowerCase();
     if (/^image\/(png|jpeg|gif|webp|avif|bmp|x-icon|vnd\.microsoft\.icon)$/.test(t)) return t;
     if (/^(video|audio)\/[a-z0-9.+-]+$/.test(t) || t === 'application/pdf') return t;
-    if (t.startsWith('text/') || t === 'application/json' || t === 'image/svg+xml') return 'text/plain; charset=utf-8';
+    if (t.startsWith('text/') || /^application\/(json|javascript|x-javascript|xml|x-sh|x-yaml|yaml|toml|sql)$/.test(t) || t === 'image/svg+xml') return 'text/plain; charset=utf-8';
     return 'application/octet-stream';
 }
 
-// GET ?offset=&q=&sort= lists files, GET ?sharex returns a ShareX uploader config.
+// supabase/functions/upload takes files past Vercel's 4.5 MB limit, if it's deployed.
+async function shareXEndpoint(request) {
+    const relay = `${process.env.SUPABASE_URL}/functions/v1/upload`;
+    const ok = await fetch(relay).then(r => r.ok).catch(() => false);
+    return ok ? relay : `${origin(request)}/api/upload`;
+}
+
+// GET ?offset=&q=&sort= lists files, ?open=<name> gives a temporary link to a
+// private file, ?sharex returns a ShareX uploader config.
 export const GET = route(async request => {
     await requireAdmin(request);
     const params = new URL(request.url).searchParams;
@@ -50,13 +47,18 @@ export const GET = route(async request => {
         return shareXConfig(request, {
             Name: 'exophs.dev',
             DestinationType: 'ImageUploader, TextUploader, FileUploader',
-            RequestURL: `${origin(request)}/api/upload`,
+            RequestURL: await shareXEndpoint(request),
             Body: 'MultipartFormData',
             FileFormName: 'file'
         });
     }
+    if (params.has('open')) {
+        const { signedURL } = await storage(`/object/sign/${PRIVATE}/${checkName(params.get('open'))}`, 'POST', { expiresIn: 600 });
+        return Response.json({ url: `${process.env.SUPABASE_URL}/storage/v1${signedURL}` });
+    }
 
     const offset = Math.max(0, parseInt(params.get('offset'), 10) || 0);
+    if (!offset) await removeExpired().catch(error => console.error(error));
     const files = await rpc('upload_list', {
         q: (params.get('q') || '').trim().slice(0, 100),
         sort: params.get('sort') || 'newest',
@@ -66,22 +68,27 @@ export const GET = route(async request => {
     return Response.json({
         more: files.length === PAGE_SIZE,
         next: offset + files.length,
-        files: files.map(f => ({ ...f, url: `${origin(request)}/u/${f.name}` }))
+        files: files.map(f => ({
+            ...f,
+            url: `${origin(request)}/u/${f.name}`,
+            thumb: f.private ? null : `${process.env.SUPABASE_URL}/storage/v1/object/public/${PUBLIC}/${f.name}`
+        }))
     });
 });
 
-// JSON { name, type }  -> signed URL, so the browser can send big files straight to storage.
-// Multipart "file"     -> uploads it here (ShareX, curl). Vercel caps these requests at 4.5 MB.
+// JSON { name, type, ttl? } -> signed URL, so big files can go straight to storage.
+// Multipart "file"          -> uploads it here. Vercel caps these requests at 4.5 MB.
 export const POST = route(async request => {
     await requireUploader(request);
 
     if ((request.headers.get('content-type') || '').startsWith('application/json')) {
         const body = await readJson(request);
-        const original = String(body.name || '');
+        const original = cleanName(String(body.name || ''));
+        const ttl = body.ttl == null ? null : checkTtl(body.ttl);
         const name = randomName(original);
-        await ensureBucket();
-        const signed = await storage(`/object/upload/sign/${BUCKET}/${name}`, 'POST', {});
-        await saveOriginal(name, original);
+        await ensureBuckets();
+        await rpc('upload_register', { file_name: name, original_name: original, ttl });
+        const signed = await storage(`/object/upload/sign/${PUBLIC}/${name}`, 'POST', {});
         return Response.json({
             url: `${origin(request)}/u/${name}`,
             uploadUrl: `${process.env.SUPABASE_URL}/storage/v1${signed.url}`,
@@ -96,20 +103,56 @@ export const POST = route(async request => {
     const body = new FormData();
     body.append('cacheControl', '0'); // always recheck, so deleted files stop opening
     body.append('', new Blob([await file.arrayBuffer()], { type: safeType(file.type) }), name);
-    await ensureBucket();
-    await storage(`/object/${BUCKET}/${name}`, 'POST', body, { 'x-upsert': 'false' });
-    await saveOriginal(name, file.name);
+    await ensureBuckets();
+    await rpc('upload_register', { file_name: name, original_name: cleanName(file.name), ttl: null });
+    await storage(`/object/${PUBLIC}/${name}`, 'POST', body, { 'x-upsert': 'false' });
     return Response.json({ url: `${origin(request)}/u/${name}` });
 });
 
-// DELETE { names: [...] }. View history is kept so the totals don't drop.
+// PATCH { name, newName?, original?, ttl?, password?, opens? }
+// password '' removes it, opens null removes the limit, ttl 0 means never expire.
+export const PATCH = route(async request => {
+    await requireAdmin(request);
+    const body = await readJson(request);
+    let name = checkName(body.name);
+    const file = await findFile(name);
+    if (!file) throw new HttpError(404, 'file not found');
+    await ensureBuckets();
+    let bucket = file.private ? PRIVATE : PUBLIC;
+
+    const changes = {};
+    if ('original' in body) changes.original = cleanName(String(body.original));
+    if ('ttl' in body) changes.ttl = checkTtl(body.ttl);
+    if ('password' in body) {
+        changes.password = String(body.password);
+        // bcrypt ignores everything past 72 bytes
+        if (new TextEncoder().encode(changes.password).length > 72) throw new HttpError(400, 'password is too long');
+    }
+    if ('opens' in body) {
+        if (body.opens !== null && !(Number.isInteger(body.opens) && body.opens > 0 && body.opens <= 100000)) throw new HttpError(400, 'invalid open limit');
+        changes.opens = body.opens;
+    }
+
+    if (body.newName && body.newName !== name) {
+        const newName = checkName(body.newName);
+        if (await findFile(newName)) throw new HttpError(409, `"${newName}" is already taken`);
+        await moveFile(bucket, name, bucket, newName);
+        await rpc('upload_rename', { old_name: name, new_name: newName });
+        name = newName;
+    }
+    if (Object.keys(changes).length) {
+        const target = await rpc('upload_update', { file_name: name, changes }) ? PRIVATE : PUBLIC;
+        if (target !== bucket) await moveFile(bucket, name, target, name);
+    }
+    return Response.json({ url: `${origin(request)}/u/${name}` });
+});
+
+// DELETE { names: [...] }
 export const DELETE = route(async request => {
     await requireAdmin(request);
     const { names } = await readJson(request);
-    if (!Array.isArray(names) || !names.length || names.length > 200 || !names.every(n => /^[\w.-]+$/.test(n))) {
-        throw new HttpError(400, 'invalid names');
-    }
-    await storage(`/object/${BUCKET}`, 'DELETE', { prefixes: names });
-    await db(`/upload_info?name=in.(${names.map(n => `"${n}"`).join(',')})`, 'DELETE');
+    if (!Array.isArray(names) || !names.length || names.length > 200) throw new HttpError(400, 'invalid names');
+    names.forEach(checkName);
+    await removeFiles(names);
     return Response.json({ success: true });
 });

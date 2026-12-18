@@ -100,6 +100,75 @@ async function deleteFiles(names) {
     await loadFiles(true);
 }
 
+// Private files can't be opened by their normal link without unlocking them, so the
+// dashboard asks for a temporary one.
+async function openPrivate(name) {
+    const tab = window.open('', '_blank'); // opened now, or the popup blocker steps in
+    try {
+        const { url } = await api(`/api/upload?open=${encodeURIComponent(name)}`);
+        if (tab) tab.location = url;
+        else location = url;
+    } catch (error) {
+        tab?.close();
+        throw error;
+    }
+}
+
+function timeLeft(date) {
+    const minutes = Math.max(1, Math.round((new Date(date) - Date.now()) / 60000));
+    if (minutes < 60) return minutes + 'm';
+    if (minutes < 2880) return Math.round(minutes / 60) + 'h';
+    return Math.round(minutes / 1440) + 'd';
+}
+
+function fileNotes(file) {
+    const notes = [];
+    if (file.has_password) notes.push('password');
+    if (file.opens_left !== null) notes.push(`${count(file.opens_left, 'open')} left`);
+    if (file.expires_at) notes.push(`expires in ${timeLeft(file.expires_at)}`);
+    return notes.join(' · ');
+}
+
+let editing;
+
+function editFile(file) {
+    editing = file;
+    $('edit-original').value = file.original;
+    $('edit-name').value = file.name;
+    $('edit-ttl').value = '';
+    $('edit-password').value = '';
+    $('edit-password').placeholder = file.has_password ? 'unchanged' : 'none';
+    $('edit-clear').checked = false;
+    $('edit-clear-row').hidden = !file.has_password;
+    $('edit-opens').value = file.opens_left ?? '';
+    $('edit-error').textContent = '';
+    $('edit').showModal();
+}
+
+$('edit-cancel').onclick = () => $('edit').close();
+$('edit-form').onsubmit = async e => {
+    e.preventDefault();
+    const changes = { name: editing.name };
+    const opens = $('edit-opens').value ? Number($('edit-opens').value) : null;
+    if ($('edit-original').value !== editing.original) changes.original = $('edit-original').value;
+    if ($('edit-name').value !== editing.name) changes.newName = $('edit-name').value;
+    if ($('edit-ttl').value) changes.ttl = Number($('edit-ttl').value);
+    if ($('edit-clear').checked) changes.password = '';
+    else if ($('edit-password').value) changes.password = $('edit-password').value;
+    if (opens !== editing.opens_left) changes.opens = opens;
+
+    $('edit-save').disabled = true;
+    try {
+        if (Object.keys(changes).length > 1) await api('/api/upload', 'PATCH', changes);
+        $('edit').close();
+        await loadFiles(true);
+    } catch (error) {
+        $('edit-error').textContent = error.message;
+    } finally {
+        $('edit-save').disabled = false;
+    }
+};
+
 function fileCard(file) {
     const box = el('input', { type: 'checkbox', value: file.name, ariaLabel: `select ${file.original}` });
     box.dataset.url = file.url;
@@ -110,10 +179,16 @@ function fileCard(file) {
     };
 
     const thumb = el('a', { className: 'thumb', href: file.url, target: '_blank', rel: 'noopener' });
-    if (file.type.startsWith('image/')) thumb.append(el('img', { src: file.url, alt: file.original, loading: 'lazy' }));
-    else if (file.type.startsWith('video/')) thumb.append(el('video', { src: file.url, muted: true, preload: 'metadata' }));
+    if (file.private) {
+        thumb.textContent = '🔒';
+        thumb.ariaLabel = `open ${file.original}`;
+        thumb.onclick = e => { e.preventDefault(); run(null, () => openPrivate(file.name)); };
+    } else if (file.type.startsWith('image/')) thumb.append(el('img', { src: file.thumb, alt: file.original, loading: 'lazy' }));
+    else if (file.type.startsWith('video/')) thumb.append(el('video', { src: file.thumb, muted: true, preload: 'metadata' }));
     else thumb.textContent = '.' + (file.name.split('.')[1] || 'file');
 
+    const edit = el('button', { textContent: 'edit' });
+    edit.onclick = () => editFile(file);
     const remove = el('button', { textContent: 'delete', className: 'red' });
     remove.onclick = () => run(remove, () => deleteFiles([file.name]));
 
@@ -121,7 +196,8 @@ function fileCard(file) {
         el('div', { className: 'info' },
             el('div', { className: 'name', textContent: file.original, title: `${file.original}\n${file.url}` }),
             el('div', { className: 'muted', textContent: `${formatSize(file.size)} · ${count(file.views, 'view')} · ${new Date(file.created).toLocaleDateString()}` }),
-            el('div', { className: 'actions' }, copyButton(file.url), remove)));
+            el('div', { className: 'notes', textContent: fileNotes(file) }),
+            el('div', { className: 'actions' }, copyButton(file.url), edit, remove)));
 }
 
 async function loadFiles(reset = false) {
@@ -168,7 +244,7 @@ async function uploadOne(file) {
     const bar = el('progress', { max: 1, value: 0 });
     $('queue').prepend(el('div', { className: 'row' }, label, bar));
     try {
-        const target = await api('/api/upload', 'POST', { name: file.name, type: file.type });
+        const target = await api('/api/upload', 'POST', { name: file.name, type: file.type, ttl: Number($('upload-ttl').value) });
         await send(target, file, p => { bar.value = p; });
         label.replaceChildren(`${file.name} → `, el('a', { href: target.url, textContent: target.url, target: '_blank', rel: 'noopener' }));
         bar.remove();
@@ -363,7 +439,8 @@ function previewEmbed() {
 }
 
 async function loadSettings() {
-    const embed = await api('/api/embed');
+    const embed = await api('/api/settings');
+    $('default-ttl').value = embed.ttl;
     $('embed-enabled').checked = embed.enabled;
     $('embed-title').value = embed.title;
     $('embed-description').value = embed.description;
@@ -372,11 +449,18 @@ async function loadSettings() {
     setStatus('');
 }
 
+$('default-ttl').onchange = () => run($('default-ttl'), async () => {
+    const ttl = Number($('default-ttl').value);
+    await api('/api/settings', 'PUT', { ttl });
+    $('upload-ttl').value = ttl;
+    setStatus('saved. files you already uploaded keep their own expiry.');
+});
+
 $('embed-form').oninput = previewEmbed;
 $('embed-form').onsubmit = e => {
     e.preventDefault();
     run(e.submitter, async () => {
-        await api('/api/embed', 'PUT', {
+        await api('/api/settings', 'PUT', {
             enabled: $('embed-enabled').checked,
             title: $('embed-title').value,
             description: $('embed-description').value,
@@ -392,6 +476,11 @@ for (const button of document.querySelectorAll('[data-sharex]')) {
         const url = URL.createObjectURL(new Blob([JSON.stringify(config, null, 2)], { type: 'application/json' }));
         el('a', { href: url, download: button.dataset.file }).click();
         setTimeout(() => URL.revokeObjectURL(url), 1000);
+        if (button.dataset.sharex === '/api/upload') {
+            $('sharex-limit').textContent = config.RequestURL.includes('/functions/')
+                ? 'this config takes files up to 50 MB.'
+                : 'this config takes files up to 4.5 MB. deploy supabase/functions/upload and download it again for bigger ones.';
+        }
     });
 }
 
@@ -411,6 +500,10 @@ async function showTab() {
             return;
         }
         setStatus(error.message, true);
+    }
+    if ($('tabs').hidden) {
+        // first load: start from the saved default expiry
+        api('/api/settings').then(s => { $('upload-ttl').value = s.ttl; }).catch(() => {});
     }
     $('tabs').hidden = false;
     for (const name in loaders) $(`tab-${name}`).hidden = name !== tab;

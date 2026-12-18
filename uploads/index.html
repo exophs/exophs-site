@@ -25,6 +25,15 @@
     <section id="tab-files" hidden>
         <button id="drop">drop, paste or click to upload</button>
         <input type="file" id="picker" multiple hidden>
+        <label class="field">new uploads
+            <select id="upload-ttl">
+                <option value="0">never expire</option>
+                <option value="3600">expire after 1 hour</option>
+                <option value="86400">expire after 1 day</option>
+                <option value="604800">expire after 1 week</option>
+                <option value="2592000">expire after 30 days</option>
+            </select>
+        </label>
         <div id="queue"></div>
         <div class="bar">
             <input type="search" id="search" placeholder="search by name" aria-label="search by name">
@@ -101,13 +110,25 @@
     </section>
 
     <section id="tab-settings" hidden>
+        <div class="card">
+            <h2>expiry</h2>
+            <label class="field">uploads from sharex, and the default here
+                <select id="default-ttl">
+                    <option value="0">never expire</option>
+                    <option value="3600">expire after 1 hour</option>
+                    <option value="86400">expire after 1 day</option>
+                    <option value="604800">expire after 1 week</option>
+                    <option value="2592000">expire after 30 days</option>
+                </select>
+            </label>
+        </div>
         <form class="card" id="embed-form">
             <h2>discord embeds</h2>
             <label class="check"><input type="checkbox" id="embed-enabled"> show a custom embed when i post a file link</label>
             <label>title <input type="text" id="embed-title" maxlength="200"></label>
             <label>description <input type="text" id="embed-description" maxlength="500"></label>
             <label>color <input type="color" id="embed-color"></label>
-            <p class="muted">you can use {name}, {size}, {type} and {date}. {name} shows the original filename to anyone who sees the embed.</p>
+            <p class="muted">you can use {name}, {size}, {type} and {date}. {name} shows the file's name to anyone who sees the embed.</p>
             <div id="embed-preview"><strong></strong><p></p><div>your image</div></div>
             <button>save</button>
         </form>
@@ -118,10 +139,36 @@
                 <button data-sharex="/api/upload" data-file="exophs.sxcu">file uploader config</button>
                 <button data-sharex="/api/links" data-file="exophs-links.sxcu">link shortener config</button>
             </div>
+            <p class="muted" id="sharex-limit"></p>
         </div>
     </section>
 </main>
 <div id="tooltip" hidden></div>
+
+<dialog id="edit" aria-labelledby="edit-title">
+    <form method="dialog" id="edit-form">
+        <h2 id="edit-title">edit file</h2>
+        <label>name <input type="text" id="edit-original" maxlength="255" required></label>
+        <label>link <input type="text" id="edit-name" maxlength="64" pattern="[A-Za-z0-9_][A-Za-z0-9_.\-]*" title="letters, numbers, - _ and ." required></label>
+        <p class="muted">changing the link breaks the old one.</p>
+        <label>expiry
+            <select id="edit-ttl">
+                <option value="">no change</option>
+                <option value="0">never expire</option>
+                <option value="3600">expire in 1 hour</option>
+                <option value="86400">expire in 1 day</option>
+                <option value="604800">expire in 1 week</option>
+                <option value="2592000">expire in 30 days</option>
+            </select>
+        </label>
+        <label>password <input type="text" id="edit-password" maxlength="72" autocomplete="off"></label>
+        <label class="check" id="edit-clear-row"><input type="checkbox" id="edit-clear"> remove the password</label>
+        <label>open limit <input type="number" id="edit-opens" min="1" max="100000" placeholder="no limit"></label>
+        <p class="muted">with a limit, the file is deleted after that many people open it.</p>
+        <p class="error" id="edit-error" role="alert"></p>
+        <div class="actions"><button type="button" id="edit-cancel">cancel</button><button id="edit-save">save</button></div>
+    </form>
+</dialog>
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script src="/uploads/script.js"></script>

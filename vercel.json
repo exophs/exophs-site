@@ -5,5 +5,8 @@
       "source": "/u/:file",
       "destination": "https://vhyboshqppbgzarylmuv.supabase.co/storage/v1/object/public/site-uploads/:file"
     }
+  ],
+  "crons": [
+    { "path": "/api/cleanup", "schedule": "0 5 * * *" }
   ]
 }
