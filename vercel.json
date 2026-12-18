@@ -1,0 +1,9 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "rewrites": [
+    {
+      "source": "/u/:file",
+      "destination": "https://vhyboshqppbgzarylmuv.supabase.co/storage/v1/object/public/site-uploads/:file"
+    }
+  ]
+}

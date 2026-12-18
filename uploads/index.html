@@ -1,0 +1,314 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="robots" content="noindex">
+    <title>uploads // exophs</title>
+    <style>
+        :root {
+            --base:     #1e1e2e;
+            --overlay0: #6c7086;
+            --overlay1: #7f849c;
+            --subtext1: #bac2de;
+            --text:     #cdd6f4;
+            --blue:     #89b4fa;
+            --green:    #a6e3a1;
+            --red:      #f38ba8;
+            --mauve:    #cba6f7;
+        }
+
+        *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+        [hidden] { display: none !important; }
+
+        body {
+            font-family: ui-monospace, "Cascadia Mono", "Segoe UI Mono", "DejaVu Sans Mono", "Roboto Mono", Consolas, Monaco, "Courier New", monospace;
+            background: var(--base);
+            color: var(--text);
+            min-height: 100vh;
+        }
+
+        main { max-width: 960px; margin: 0 auto; padding: 48px 24px 80px; }
+
+        header {
+            display: flex;
+            flex-wrap: wrap;
+            justify-content: space-between;
+            align-items: center;
+            gap: 12px;
+            margin-bottom: 28px;
+            padding-bottom: 20px;
+            border-bottom: 1px solid rgba(180,190,254,0.08);
+        }
+
+        h1 { font-size: 13px; font-weight: normal; color: var(--overlay1); letter-spacing: 0.2em; text-transform: uppercase; }
+        h1 span { color: var(--mauve); }
+        .actions { display: flex; gap: 8px; }
+
+        button, .btn {
+            font-family: inherit;
+            font-size: 12px;
+            letter-spacing: 0.05em;
+            cursor: pointer;
+            border-radius: 4px;
+            padding: 9px 14px;
+            text-decoration: none;
+            background: rgba(49,50,68,0.6);
+            color: var(--subtext1);
+            border: 1px solid rgba(180,190,254,0.1);
+            transition: border-color 0.2s, color 0.2s;
+        }
+        button:hover, .btn:hover { color: var(--text); border-color: rgba(180,190,254,0.3); }
+        button:disabled { opacity: 0.5; cursor: default; }
+        :focus-visible { outline: 2px solid var(--mauve); outline-offset: 2px; }
+        .red { color: var(--red); border-color: rgba(243,139,168,0.25); }
+
+        #drop {
+            display: block;
+            width: 100%;
+            padding: 44px 20px;
+            font-size: 13px;
+            color: var(--subtext1);
+            background: rgba(24,24,37,0.6);
+            border: 1px dashed rgba(203,166,247,0.35);
+            border-radius: 6px;
+        }
+        #drop.over { border-color: var(--mauve); background: rgba(203,166,247,0.1); }
+
+        #status { min-height: 18px; margin: 14px 0; font-size: 12px; color: var(--overlay1); }
+        #status.error { color: var(--red); }
+
+        .row { display: flex; align-items: center; gap: 12px; padding: 8px 0; font-size: 12px; }
+        .row .label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        .row a { color: var(--blue); }
+        .row progress { width: 120px; height: 6px; accent-color: var(--mauve); }
+        .row .failed { color: var(--red); }
+
+        #files { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 12px; margin-top: 20px; }
+        .file { background: rgba(24,24,37,0.6); border: 1px solid rgba(180,190,254,0.08); border-radius: 6px; overflow: hidden; }
+        .thumb {
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            height: 130px;
+            background: #11111b;
+            color: var(--overlay1);
+            font-size: 18px;
+            text-decoration: none;
+        }
+        .thumb img, .thumb video { width: 100%; height: 100%; object-fit: cover; }
+        .info { padding: 10px 12px 12px; font-size: 12px; }
+        .meta { color: var(--overlay1); font-size: 11px; margin: 4px 0 10px; }
+        .info .actions button { flex: 1; padding: 6px; font-size: 11px; }
+
+        #more { display: block; margin: 20px auto 0; }
+    </style>
+</head>
+<body>
+<main>
+    <header>
+        <h1><span>//</span> uploads</h1>
+        <div class="actions">
+            <button id="sharex" hidden>sharex config</button>
+            <a class="btn" href="/admin/">admin</a>
+        </div>
+    </header>
+
+    <div id="app" hidden>
+        <button id="drop">drop, paste or click to upload</button>
+        <input type="file" id="picker" multiple hidden>
+        <div id="queue"></div>
+    </div>
+    <p id="status" role="status">loading...</p>
+    <div id="files"></div>
+    <button id="more" hidden>load more</button>
+</main>
+
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script>
+    const ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InZoeWJvc2hxcHBiZ3phcnlsbXV2Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3NzkxNTUzMzksImV4cCI6MjA5NDczMTMzOX0.ROc6E_HsMZOuRQB1C9Fj37QWA8PddcZwXxcrgv_kP0Q';
+    const sb = supabase.createClient('https://vhyboshqppbgzarylmuv.supabase.co', ANON_KEY);
+
+    const $ = id => document.getElementById(id);
+    let nextOffset = 0;
+    let ready = false;
+
+    function el(tag, props = {}, ...children) {
+        const node = Object.assign(document.createElement(tag), props);
+        node.append(...children);
+        return node;
+    }
+
+    function setStatus(text, isError = false) {
+        $('status').textContent = text;
+        $('status').classList.toggle('error', isError);
+    }
+
+    async function api(query = '', options = {}) {
+        const { data: { session } } = await sb.auth.getSession();
+        const r = await fetch('/api/upload' + query, {
+            ...options,
+            headers: { ...options.headers, Authorization: `Bearer ${session?.access_token || ''}` }
+        });
+        const body = await r.json().catch(() => ({}));
+        if (!r.ok) throw Object.assign(new Error(body.error || `error ${r.status}`), { status: r.status });
+        return body;
+    }
+
+    function formatSize(bytes) {
+        if (bytes < 1024) return bytes + ' B';
+        if (bytes < 1048576) return (bytes / 1024).toFixed(1) + ' KB';
+        return (bytes / 1048576).toFixed(1) + ' MB';
+    }
+
+    async function copy(text) {
+        try {
+            await navigator.clipboard.writeText(text);
+            return true;
+        } catch {
+            return false;
+        }
+    }
+
+    function fileCard(file) {
+        const thumb = el('a', { className: 'thumb', href: file.url, target: '_blank', rel: 'noopener' });
+        if (file.type.startsWith('image/')) thumb.append(el('img', { src: file.url, alt: file.name, loading: 'lazy' }));
+        else if (file.type.startsWith('video/')) thumb.append(el('video', { src: file.url, muted: true, preload: 'metadata' }));
+        else thumb.textContent = '.' + (file.name.split('.')[1] || 'file');
+
+        const copyBtn = el('button', { textContent: 'copy link' });
+        copyBtn.onclick = async () => {
+            copyBtn.textContent = await copy(file.url) ? 'copied' : 'copy failed';
+            setTimeout(() => { copyBtn.textContent = 'copy link'; }, 1200);
+        };
+
+        const deleteBtn = el('button', { textContent: 'delete', className: 'red' });
+        const card = el('div', { className: 'file' }, thumb,
+            el('div', { className: 'info' },
+                el('div', { textContent: file.name }),
+                el('div', { className: 'meta', textContent: `${formatSize(file.size)} · ${new Date(file.created).toLocaleDateString()}` }),
+                el('div', { className: 'actions' }, copyBtn, deleteBtn)));
+
+        deleteBtn.onclick = async () => {
+            if (!confirm(`Delete ${file.name}? This can't be undone.`)) return;
+            deleteBtn.disabled = true;
+            try {
+                await api('?name=' + encodeURIComponent(file.name), { method: 'DELETE' });
+                card.remove();
+                nextOffset--;
+                if (!$('files').children.length) await loadFiles(true);
+            } catch (error) {
+                deleteBtn.disabled = false;
+                setStatus('delete failed: ' + error.message, true);
+            }
+        };
+        return card;
+    }
+
+    async function loadFiles(reset = false) {
+        const page = await api('?offset=' + (reset ? 0 : nextOffset));
+        if (reset) $('files').replaceChildren();
+        $('files').append(...page.files.map(fileCard));
+        nextOffset = page.next;
+        $('more').hidden = !page.more;
+        setStatus($('files').children.length ? '' : 'no files yet.');
+    }
+
+    // Goes straight to storage, so Vercel's 4.5 MB request limit doesn't apply.
+    function send(target, file, onProgress) {
+        return new Promise((resolve, reject) => {
+            const form = new FormData();
+            form.append('cacheControl', '3600');
+            form.append('', new Blob([file], { type: target.type }));
+            const xhr = new XMLHttpRequest();
+            xhr.open('PUT', target.uploadUrl);
+            xhr.setRequestHeader('apikey', ANON_KEY);
+            xhr.setRequestHeader('x-upsert', 'false');
+            xhr.upload.onprogress = e => { if (e.lengthComputable) onProgress(e.loaded / e.total); };
+            xhr.onerror = () => reject(new Error('network error'));
+            xhr.onload = () => {
+                if (xhr.status < 300) return resolve();
+                let message = `error ${xhr.status}`;
+                try { message = JSON.parse(xhr.responseText).message || message; } catch {}
+                reject(new Error(message));
+            };
+            xhr.send(form);
+        });
+    }
+
+    async function uploadOne(file) {
+        const label = el('span', { className: 'label', textContent: file.name });
+        const bar = el('progress', { max: 1, value: 0 });
+        const row = el('div', { className: 'row' }, label, bar);
+        $('queue').prepend(row);
+        try {
+            const target = await api('', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ name: file.name, type: file.type })
+            });
+            await send(target, file, p => { bar.value = p; });
+            label.replaceChildren(`${file.name} → `, el('a', { href: target.url, textContent: target.url, target: '_blank', rel: 'noopener' }));
+            bar.remove();
+            return target.url;
+        } catch (error) {
+            bar.replaceWith(el('span', { className: 'failed', textContent: error.message }));
+            return null;
+        }
+    }
+
+    async function uploadAll(files) {
+        if (!ready || !files.length) return;
+        const urls = [];
+        for (const file of files) {
+            const url = await uploadOne(file);
+            if (url) urls.push(url);
+        }
+        if (!urls.length) return;
+        const copied = await copy(urls.join('\n'));
+        try {
+            await loadFiles(true);
+            if (copied) setStatus(urls.length > 1 ? 'links copied.' : 'link copied.');
+        } catch (error) {
+            setStatus(error.message, true);
+        }
+    }
+
+    $('drop').onclick = () => $('picker').click();
+    $('picker').onchange = () => { uploadAll([...$('picker').files]); $('picker').value = ''; };
+    addEventListener('dragover', e => { e.preventDefault(); $('drop').classList.add('over'); });
+    addEventListener('dragleave', e => { if (!e.relatedTarget) $('drop').classList.remove('over'); });
+    addEventListener('drop', e => {
+        e.preventDefault();
+        $('drop').classList.remove('over');
+        uploadAll([...e.dataTransfer.files]);
+    });
+    addEventListener('paste', e => uploadAll([...e.clipboardData.files]));
+
+    $('more').onclick = async () => {
+        $('more').disabled = true;
+        try { await loadFiles(); } catch (error) { setStatus(error.message, true); }
+        $('more').disabled = false;
+    };
+
+    $('sharex').onclick = async () => {
+        try {
+            const config = await api('?sharex');
+            const url = URL.createObjectURL(new Blob([JSON.stringify(config, null, 2)], { type: 'application/json' }));
+            el('a', { href: url, download: 'exophs.sxcu' }).click();
+            setTimeout(() => URL.revokeObjectURL(url), 1000);
+        } catch (error) {
+            setStatus(error.message, true);
+        }
+    };
+
+    loadFiles(true).then(() => {
+        ready = true;
+        $('app').hidden = $('sharex').hidden = false;
+    }).catch(error => {
+        if (error.status === 401) $('status').replaceChildren('log in at ', el('a', { href: '/admin/', textContent: '/admin', style: 'color: var(--blue)' }), ' first, then come back here.');
+        else setStatus(error.message, true);
+    });
+</script>
+</body>
+</html>
