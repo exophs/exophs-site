@@ -31,10 +31,11 @@ function safeType(type) {
 }
 
 // supabase/functions/upload takes files past Vercel's 4.5 MB limit, if it's deployed.
-async function shareXEndpoint(request) {
+async function shareXTarget(request) {
     const relay = `${process.env.SUPABASE_URL}/functions/v1/upload`;
-    const ok = await fetch(relay).then(r => r.ok).catch(() => false);
-    return ok ? relay : `${origin(request)}/api/upload`;
+    const info = await fetch(relay).then(r => r.json()).catch(() => null);
+    if (info?.accepts === 'binary') return { RequestURL: relay, Parameters: { name: '{filename}' }, Body: 'Binary' };
+    return { RequestURL: `${origin(request)}/api/upload`, Body: 'MultipartFormData', FileFormName: 'file' };
 }
 
 // GET ?offset=&q=&sort= lists files, ?open=<name> gives a temporary link to a
@@ -47,9 +48,7 @@ export const GET = route(async request => {
         return shareXConfig(request, {
             Name: 'exophs.dev',
             DestinationType: 'ImageUploader, TextUploader, FileUploader',
-            RequestURL: await shareXEndpoint(request),
-            Body: 'MultipartFormData',
-            FileFormName: 'file'
+            ...await shareXTarget(request)
         });
     }
     if (params.has('open')) {
